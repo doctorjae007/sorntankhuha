@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api } from './api.js';
+import { api, AuthError, clearKey, getConfig, saveConfig, useMock } from './api.js';
 import { absentLessons, clean, dayName, freeTeachers, shiftDate, shortName, thaiDate } from './logic.js';
 
 const REASONS = ['ลาป่วย', 'ลากิจ', 'ไปราชการ', 'อบรม/ประชุม'];
@@ -23,13 +23,20 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  useEffect(() => {
-    api.bootstrap().then((b) => { setBoot(b); setDate(b.today); }).catch((e) => notify(e.message));
+  const [needSetup, setNeedSetup] = useState(() => !useMock() && !getConfig().key);
+  const start = useCallback(() => {
+    return api.bootstrap().then((b) => { setBoot(b); setDate((d) => d || b.today); setNeedSetup(false); });
   }, []);
+  useEffect(() => {
+    if (needSetup) return;
+    start().catch((e) => (e instanceof AuthError ? setNeedSetup(true) : notify(e.message)));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadDay = useCallback((d) => {
     setLoading(true);
-    api.day(d).then(setDay).catch((e) => notify(e.message)).finally(() => setLoading(false));
+    api.day(d).then(setDay)
+      .catch((e) => (e instanceof AuthError ? (clearKey(), setNeedSetup(true)) : notify(e.message)))
+      .finally(() => setLoading(false));
   }, []);
   useEffect(() => { if (date) loadDay(date); }, [date, loadDay]);
 
@@ -41,6 +48,7 @@ export default function App() {
       if (okMsg) notify(okMsg, 'ok');
       return true;
     } catch (e) {
+      if (e instanceof AuthError) { clearKey(); setNeedSetup(true); return false; }
       notify(e.message);
       if (date) loadDay(date);
       return false;
@@ -53,6 +61,17 @@ export default function App() {
   const done = lessons.filter((l) => l.sub).length;
   const unsent = day ? day.subs.filter((s) => !s.notified).length : 0;
   const weekend = date && ['เสาร์', 'อาทิตย์'].includes(dayName(date));
+
+  if (needSetup) {
+    return (
+      <Setup
+        onConnect={async (cfg) => {
+          saveConfig(cfg);
+          try { await start(); } catch (e) { clearKey(); throw e; }
+        }}
+      />
+    );
+  }
 
   if (!boot) {
     return (
@@ -368,6 +387,51 @@ function LineDialog({ date, boot, unsent, onClose, onSend, sending }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ---------- ตั้งค่าการเชื่อมต่อ (ครั้งแรกในแต่ละเครื่อง) ---------- */
+function Setup({ onConnect }) {
+  const init = getConfig();
+  const [url, setUrl] = useState(init.url);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true); setErr('');
+    try { await onConnect({ url: url.trim(), key: key.trim() }); }
+    catch (x) { setErr(x.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="min-h-dvh grid place-items-center px-4 py-10">
+      <form onSubmit={submit} className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 shadow-sm p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <div className="size-9 rounded-xl bg-emerald-600 text-white grid place-items-center font-bold">แทน</div>
+          <h1 className="font-bold text-slate-900">จัดครูสอนแทน</h1>
+        </div>
+        <p className="text-sm text-slate-600">ใส่รหัสผ่านเพื่อเข้าใช้งาน ระบบจะจำไว้ในเครื่องนี้</p>
+        {!import.meta.env.VITE_API_URL && (
+          <label className="block">
+            <span className="text-sm font-medium text-slate-700">URL ของ Apps Script (ลงท้าย /exec)</span>
+            <input value={url} onChange={(e) => setUrl(e.target.value)} required placeholder="https://script.google.com/macros/s/.../exec"
+              className="mt-1 w-full h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+          </label>
+        )}
+        <label className="block">
+          <span className="text-sm font-medium text-slate-700">รหัสผ่าน</span>
+          <input type="password" value={key} onChange={(e) => setKey(e.target.value)} required autoFocus autoComplete="current-password"
+            className="mt-1 w-full h-10 rounded-lg border border-slate-300 px-3 text-sm" />
+        </label>
+        {err && <p className="text-sm text-rose-600">{err}</p>}
+        <button disabled={busy || !key || !url} className="w-full h-11 rounded-xl bg-emerald-600 text-white font-semibold disabled:opacity-40 flex items-center justify-center gap-2">
+          {busy && <Spinner small light />} เข้าใช้งาน
+        </button>
+      </form>
     </div>
   );
 }

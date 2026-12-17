@@ -2,3 +2,5 @@ node_modules/
 dist/
 .claude/
 *.log
+apps_script/config.local.gs
+.clasp.json

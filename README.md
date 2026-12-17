@@ -1,6 +1,9 @@
 # ระบบจัดครูสอนแทน (Web App)
 
-React + Tailwind ทำงานบน Google Apps Script และใช้ข้อมูลจากชีตระบบตารางสอนของโรงเรียน
+หน้าเว็บ React + Tailwind อยู่บน GitHub Pages ส่วนการอ่าน/เขียนข้อมูลทำผ่าน Google Apps Script (API ที่ต้องใช้รหัสผ่าน) โดยใช้ชีตระบบตารางสอนของโรงเรียน
+
+- หน้าเว็บ: https://doctorjae007.github.io/sorntankhuha/ (build อัตโนมัติด้วย GitHub Actions ทุกครั้งที่ push ขึ้น `main`)
+- API: โค้ดอยู่ใน `apps_script/` deploy เป็น Web app แบบ "Anyone" ทุกคำสั่งต้องแนบรหัสผ่านที่ตรงกับ `API_KEY`
 
 - อ่านตารางสอนจากชีต `_flat` ซึ่งรวมคาบติวไว้แล้ว อ่านรายชื่อครูจากชีต `ครู` และเวลาคาบจากชีต `ตั้งค่า`
 - เขียนข้อมูลลงชีต `การลา`, `สอนแทน` และ `บันทึกการสอนแทน` ด้วยรูปแบบเดียวกับบอตไลน์เดิม ใช้เลขคาบแบบไม่นับพักกลางวัน
@@ -18,18 +21,17 @@ React + Tailwind ทำงานบน Google Apps Script และใช้ข�
 
 ## ติดตั้งครั้งแรก
 
-1. ในโฟลเดอร์นี้รัน `npm run build` จะได้ไฟล์ `apps_script/index.html`
-2. เปิด <https://script.google.com> แล้วกด **New project** ตั้งชื่อว่า `ระบบสอนแทน`
-3. วางไฟล์ลงในโปรเจกต์:
-   - `Code.gs`: คัดลอกเนื้อหาจาก `apps_script/Code.gs`
-   - กด **+ > HTML** ตั้งชื่อไฟล์ว่า `index` แล้ววางเนื้อหาจาก `apps_script/index.html`
-   - ไปที่ Project Settings แล้วติ๊ก "Show appsscript.json" จากนั้นวางเนื้อหาจาก `apps_script/appsscript.json`
-4. ไปที่ Project Settings > **Script Properties** แล้วเพิ่ม:
+1. เปิด <https://script.google.com> แล้วกด **New project** ตั้งชื่อว่า `ระบบสอนแทน` (หรือใช้ `npx clasp create` แล้ว `npm run push`)
+2. วาง `apps_script/Code.gs` และ `apps_script/appsscript.json` (เปิดให้เห็นได้ที่ Project Settings > Show appsscript.json)
+3. ไปที่ Project Settings > **Script Properties** แล้วเพิ่ม:
+   - `API_KEY`: รหัสผ่านสำหรับเข้าหน้าเว็บ ตั้งให้ยาวและเดายาก
    - `SPREADSHEET_ID`: ID ของชีตตารางสอน คือข้อความใน URL ของชีตที่อยู่ระหว่าง `/d/` กับ `/edit`
    - `LINE_CHANNEL_ACCESS_TOKEN`: token ของ LINE OA ตัวเดียวกับบอต หาได้ที่ LINE Developers > Messaging API > Channel access token
    - `LINE_TO` (ไม่บังคับ): groupId ของกลุ่มไลน์ที่ต้องการส่ง ถ้าไม่ใส่ ระบบจะส่งแบบ broadcast ถึงเพื่อนทุกคนของ OA
-5. เลือกฟังก์ชัน `testLine` แล้วกด Run แล้วกดอนุญาตสิทธิ์ ถ้าทุกอย่างถูกต้อง จะมีข้อความทดสอบเด้งเข้าไลน์
-6. กด **Deploy > New deployment > Web app** ตั้ง Execute as: *Me* และ Who has access: *Only myself* จะได้ URL มาใช้งาน แนะนำให้เพิ่ม URL นี้ไว้ที่หน้าจอโฮมของมือถือ
+4. เลือกฟังก์ชัน `testLine` แล้วกด Run แล้วกดอนุญาตสิทธิ์ ถ้าทุกอย่างถูกต้อง จะมีข้อความทดสอบเด้งเข้าไลน์
+5. กด **Deploy > New deployment > Web app** ตั้ง Execute as: *Me* และ Who has access: *Anyone* แล้วคัดลอก URL ที่ลงท้ายด้วย `/exec`
+6. เปิดหน้าเว็บบน GitHub Pages แล้วใส่ URL จากข้อ 5 กับรหัสผ่าน `API_KEY` ระบบจะจำไว้ในเครื่องนั้น
+   - ถ้าไม่อยากให้ต้องกรอก URL ให้ตั้งค่า `VITE_API_URL` ใน GitHub ที่ Settings > Secrets and variables > Actions > Variables แล้วสั่ง Actions ให้ build ใหม่ (URL นี้ไม่ใช่ความลับ ข้อมูลยังมี API_KEY กันไว้)
 
 ## หา groupId ของกลุ่มไลน์ (ทำครั้งเดียว)
 
@@ -51,4 +53,5 @@ LINE ไม่มีหน้าให้ดู groupId โดยตรง ต�
 ## แก้ไขหน้าเว็บ
 
 - `npm run dev` เปิดหน้าเว็บในเครื่องโดยใช้ข้อมูลตัวอย่าง (`src/mock/backend.js`) ข้อมูลตัวอย่างมีเฉพาะวันจันทร์และวันศุกร์ และจะไม่ถูกรวมเข้าไปในไฟล์ที่ build
-- แก้เสร็จแล้วรัน `npm run build` แล้ววาง `apps_script/index.html` ใหม่ทับของเดิม จากนั้นกด Deploy > Manage deployments > Edit > New version
+- แก้หน้าเว็บแล้ว push ขึ้น `main` GitHub Pages จะอัปเดตเอง
+- แก้ `Code.gs` แล้ว ต้องอัปโหลดใหม่ (`npm run push`) และกด Deploy > Manage deployments > Edit > New version เพื่อให้ URL เดิมใช้โค้ดใหม่

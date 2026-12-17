@@ -10,6 +10,7 @@
  *   บันทึกการสอนแทน  สำเนาประวัติ
  *
  * Script Properties ที่ต้องตั้ง (Project Settings > Script Properties):
+ *   API_KEY                    รหัสผ่านที่หน้าเว็บต้องใส่ (ตั้งเองให้เดายาก)
  *   SPREADSHEET_ID             ID ของชีตตารางสอน (ส่วนใน URL ระหว่าง /d/ กับ /edit)
  *   LINE_CHANNEL_ACCESS_TOKEN  token ของ LINE OA (ตัวเดียวกับบอต)
  *   LINE_TO                    (ไม่บังคับ) groupId / userId ที่จะส่ง ถ้าเว้นว่างจะ broadcast ถึงเพื่อนทุกคนของ OA
@@ -20,17 +21,49 @@ var DAY_NAMES = ['อาทิตย์', 'จันทร์', 'อังคา
 var RECORDER = 'เว็บแอป';
 var NOTIFY_HEADER = 'แจ้งไลน์';
 
+/* ---------------- JSON API (หน้าเว็บบน GitHub Pages เรียกผ่าน fetch) ---------------- */
+
+var API = {
+  bootstrap: function () { return apiBootstrap_(); },
+  day: function (a) { return apiDay_(a[0]); },
+  saveLeaves: function (a) { return apiSaveLeaves_(a[0], a[1]); },
+  removeLeave: function (a) { return apiRemoveLeave_(a[0], a[1]); },
+  assign: function (a) { return apiAssign_(a[0], a[1]); },
+  unassign: function (a) { return apiUnassign_(a[0], a[1]); },
+  previewMessage: function (a) { return apiPreviewMessage_(a[0], a[1]); },
+  notify: function (a) { return apiNotify_(a[0], a[1]); }
+};
+
+function json_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
 function doGet() {
-  return HtmlService.createHtmlOutputFromFile('index')
-    .setTitle('จัดครูสอนแทน')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+  return json_({ ok: true, service: 'substitute-api' });
+}
+
+/** body: {fn, args, key} — key ต้องตรงกับ Script Property API_KEY */
+function doPost(e) {
+  try {
+    var req = JSON.parse(e.postData.contents);
+    var key = PropertiesService.getScriptProperties().getProperty('API_KEY');
+    if (!key) return json_({ ok: false, error: 'ยังไม่ได้ตั้ง API_KEY ใน Script Properties' });
+    if (String(req.key || '') !== key) {
+      Utilities.sleep(800);
+      return json_({ ok: false, auth: false, error: 'รหัสผ่านไม่ถูกต้อง' });
+    }
+    if (!Object.prototype.hasOwnProperty.call(API, req.fn)) return json_({ ok: false, error: 'ไม่รู้จักคำสั่ง ' + req.fn });
+    return json_({ ok: true, data: API[req.fn](req.args || []) });
+  } catch (err) {
+    return json_({ ok: false, error: err && err.message ? err.message : String(err) });
+  }
 }
 
 /* ---------------- helpers ---------------- */
 
 function ss_() {
-  var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID') ||
+    (typeof DEFAULT_SPREADSHEET_ID !== 'undefined' ? DEFAULT_SPREADSHEET_ID : '');
   if (!id) throw new Error('ยังไม่ได้ตั้ง SPREADSHEET_ID ใน Script Properties');
   return SpreadsheetApp.openById(id);
 }
@@ -146,7 +179,7 @@ function teachers_() {
 
 /* ---------------- API (เรียกจากหน้าเว็บผ่าน google.script.run) ---------------- */
 
-function api_bootstrap() {
+function apiBootstrap_() {
   var tt = timetable_();
   var props = PropertiesService.getScriptProperties();
   return {
@@ -161,7 +194,7 @@ function api_bootstrap() {
   };
 }
 
-function api_day(dateStr) {
+function apiDay_(dateStr) {
   var date = normDate_(dateStr);
   var tt = timetable_();
   var byNo = {};
@@ -194,7 +227,7 @@ function api_day(dateStr) {
 }
 
 /** บันทึกครูลาหลายคนในครั้งเดียว: entries = [{teacher, reason, span}] */
-function api_saveLeaves(dateStr, entries) {
+function apiSaveLeaves_(dateStr, entries) {
   var date = normDate_(dateStr);
   return withLock_(function () {
     var data = rows_('การลา');
@@ -219,12 +252,12 @@ function api_saveLeaves(dateStr, entries) {
       s.getRange(start, 1, add.length, 1).setNumberFormat('@');
       s.getRange(start, 1, add.length, 8).setValues(add);
     }
-    return api_day(date);
+    return apiDay_(date);
   });
 }
 
 /** ลบการลา (และยกเลิกการสอนแทนของครูคนนั้นในวันนั้น) */
-function api_removeLeave(dateStr, teacher) {
+function apiRemoveLeave_(dateStr, teacher) {
   var date = normDate_(dateStr);
   return withLock_(function () {
     var subData = rows_('สอนแทน');
@@ -234,7 +267,7 @@ function api_removeLeave(dateStr, teacher) {
     deleteRows_(logData.sheet, logData.rows.filter(function (x) { return normDate_(x.v[0]) === date && sameName_(x.v[1], teacher); }).map(function (x) { return x.r; }));
     var leave = rows_('การลา');
     deleteRows_(leave.sheet, leave.rows.filter(function (x) { return normDate_(x.v[0]) === date && sameName_(x.v[1], teacher); }).map(function (x) { return x.r; }));
-    return api_day(date);
+    return apiDay_(date);
   });
 }
 
@@ -251,11 +284,11 @@ function busyReason_(date, p, teacher, tt, day) {
 }
 
 /** เลือกครูสอนแทน: a = {p, cls, subj, absent, sub} (p = เลขคาบในชีต) */
-function api_assign(dateStr, a) {
+function apiAssign_(dateStr, a) {
   var date = normDate_(dateStr);
   return withLock_(function () {
     var tt = timetable_();
-    var day = api_day(date);
+    var day = apiDay_(date);
     var period = tt.periods.filter(function (x) { return x.p === +a.p; })[0];
     if (!period) throw new Error('ไม่พบคาบ ' + a.p);
     var why = busyReason_(date, +a.p, a.sub, tt, day);
@@ -278,12 +311,12 @@ function api_assign(dateStr, a) {
     log.getRange(r2, 1).setNumberFormat('@');
     log.getRange(r2, 1, 1, 12).setValues([[date, clean_(a.absent), leave ? leave.reason : '', period.no, clean_(a.cls), clean_(a.subj), clean_(a.sub), count, RECORDER, stamp, 'ยืนยันแล้ว', id]]);
 
-    return api_day(date);
+    return apiDay_(date);
   });
 }
 
 /** ยกเลิกครูสอนแทนของคาบหนึ่ง */
-function api_unassign(dateStr, a) {
+function apiUnassign_(dateStr, a) {
   var date = normDate_(dateStr);
   return withLock_(function () {
     var tt = timetable_();
@@ -296,7 +329,7 @@ function api_unassign(dateStr, a) {
     deleteRows_(subData.sheet, subData.rows.filter(function (x) { return match(x.v[0], x.v[2], x.v[3], x.v[5], x.v[6]); }).map(function (x) { return x.r; }));
     var log = rows_('บันทึกการสอนแทน');
     deleteRows_(log.sheet, log.rows.filter(function (x) { return match(x.v[0], x.v[3], x.v[4], x.v[1], x.v[6]); }).map(function (x) { return x.r; }));
-    return api_day(date);
+    return apiDay_(date);
   });
 }
 
@@ -332,15 +365,15 @@ function buildMessage_(day, tt, onlyNew) {
   return { text: lines.join('\n'), rows: subs.map(function (s) { return s.row; }) };
 }
 
-function api_previewMessage(dateStr, onlyNew) {
-  var day = api_day(dateStr);
+function apiPreviewMessage_(dateStr, onlyNew) {
+  var day = apiDay_(dateStr);
   return buildMessage_(day, timetable_(), onlyNew !== false).text;
 }
 
-function api_notify(dateStr, onlyNew) {
+function apiNotify_(dateStr, onlyNew) {
   var date = normDate_(dateStr);
   return withLock_(function () {
-    var day = api_day(date);
+    var day = apiDay_(date);
     var msg = buildMessage_(day, timetable_(), onlyNew !== false);
     if (!msg.text) throw new Error('ไม่มีรายการใหม่ที่ต้องแจ้ง');
     sendLine_(msg.text);
@@ -348,7 +381,7 @@ function api_notify(dateStr, onlyNew) {
     var col = notifyCol_(s);
     var stamp = now_();
     msg.rows.forEach(function (r) { s.getRange(r, col).setValue(stamp); });
-    return api_day(date);
+    return apiDay_(date);
   });
 }
 
