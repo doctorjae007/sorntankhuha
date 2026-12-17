@@ -1,0 +1,28 @@
+{
+    "name":  "substitute-webapp",
+    "version":  "1.0.0",
+    "description":  "",
+    "main":  "index.js",
+    "scripts":  {
+                    "dev":  "vite",
+                    "build":  "vite build \u0026\u0026 node scripts/copy-to-gas.mjs",
+                    "preview":  "vite preview"
+                },
+    "keywords":  [
+
+                 ],
+    "author":  "",
+    "license":  "ISC",
+    "dependencies":  {
+                         "react":  "^18.3.1",
+                         "react-dom":  "^18.3.1"
+                     },
+    "devDependencies":  {
+                            "@tailwindcss/vite":  "^4.1.11",
+                            "@vitejs/plugin-react":  "^4.5.2",
+                            "tailwindcss":  "^4.1.11",
+                            "vite":  "^6.3.5",
+                            "vite-plugin-singlefile":  "^2.2.0"
+                        },
+    "type":  "module"
+}
